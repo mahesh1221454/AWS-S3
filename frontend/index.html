@@ -1,0 +1,167 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Upload to S3</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --bg1:#0ea5e9;
+      --bg2:#8b5cf6;
+      --card:#0b1220;
+      --text:#ecfeff;
+      --muted:#a5b4fc;
+      --ok:#10b981;
+      --err:#ef4444;
+      --accent:#f59e0b;
+    }
+    *{box-sizing:border-box;}
+    body {
+      margin:0; min-height:100vh;
+      background: radial-gradient(80% 80% at 20% 20%, var(--bg1), transparent 60%),
+                  radial-gradient(80% 80% at 80% 0%, var(--bg2), transparent 60%),
+                  linear-gradient(180deg, #0f172a 0%, #020617 100%);
+      font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial;
+      color:var(--text);
+      display:flex; align-items:center; justify-content:center; padding:24px;
+    }
+    .shell { width:min(900px, 96vw); text-align:center; }
+
+    .title {
+      font-size: clamp(30px, 4vw, 48px);
+      font-weight:800; margin:0 0 10px;
+      background:linear-gradient(90deg,#fff,#c7d2fe,#a78bfa);
+      -webkit-background-clip:text; background-clip:text; color:transparent;
+    }
+    .subtitle { color:var(--muted); margin:0 0 26px; font-size:1rem; }
+
+    .card {
+      background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:18px; padding:22px; box-shadow:0 10px 50px rgba(0,0,0,.35);
+      backdrop-filter:blur(6px);
+    }
+    .drop {
+      border:2px dashed rgba(255,255,255,.35);
+      border-radius:16px; padding:22px;
+      color:var(--muted);
+      background:rgba(255,255,255,.02);
+      cursor:pointer; transition:border-color .2s, background .2s;
+    }
+    .drop strong{color:#fff;}
+    .drop.drag{border-color:#22d3ee;background:rgba(34,211,238,.08);}
+    .row{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:14px;}
+    .btn {
+      border:none;cursor:pointer;font-weight:700;
+      padding:10px 16px;border-radius:12px;color:#0b1220;
+      background:linear-gradient(135deg,#22d3ee,#a78bfa,#f472b6);
+      transition:transform .08s ease,filter .2s ease;
+    }
+    .btn:hover{filter:brightness(1.05);}
+    .btn:active{transform:translateY(1px);}
+    .bar{height:10px;width:100%;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden;margin-top:14px;}
+    .fill{
+      height:100%;width:0%;
+      background:linear-gradient(90deg,#22d3ee,#34d399,#fbbf24,#f472b6,#818cf8);
+      background-size:300% 100%;
+      animation:rainbow 2s linear infinite;
+      transition:width .1s linear;
+    }
+    @keyframes rainbow{0%{background-position:0% 50%}100%{background-position:100% 50%}}
+    .status{margin-top:16px;white-space:pre-wrap;}
+    .success-msg {
+      font-size:1.4rem;
+      font-weight:700;
+      background:linear-gradient(90deg,#22d3ee,#34d399,#fbbf24,#f472b6);
+      -webkit-background-clip:text; background-clip:text; color:transparent;
+      animation:pulse 2s infinite alternate;
+    }
+    @keyframes pulse {
+      from {opacity:0.7; transform:scale(1);}
+      to {opacity:1; transform:scale(1.05);}
+    }
+    input[type="file"]{display:none;}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <h1 class="title">Upload to S3</h1>
+    <p class="subtitle">Secure upload using FastAPI → S3</p>
+
+    <div class="card">
+      <div id="drop" class="drop">
+        <strong>Drop a file here</strong> or click to choose<br>
+        <span class="meta">Max 50 MB • Any file type</span>
+        <input type="file" id="file" hidden />
+      </div>
+
+      <div class="row">
+        <button id="uploadBtn" class="btn">Upload</button>
+        <span id="fileName" class="meta">No file selected</span>
+      </div>
+
+      <div class="bar"><div id="prog" class="fill"></div></div>
+      <div id="status" class="status"></div>
+    </div>
+  </div>
+
+<script>
+  const drop = document.getElementById('drop');
+  const fileInput = document.getElementById('file');
+  const nameEl = document.getElementById('fileName');
+  const btn = document.getElementById('uploadBtn');
+  const prog = document.getElementById('prog');
+  const out = document.getElementById('status');
+  const MAX_MB = 50;
+
+  const pick = () => fileInput.click();
+  drop.addEventListener('click', pick);
+  ['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('drag');}));
+  ['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('drag');}));
+  drop.addEventListener('drop',e=>{fileInput.files=e.dataTransfer.files;updateName();});
+  fileInput.addEventListener('change',updateName);
+
+  function updateName(){
+    const f=fileInput.files[0];
+    nameEl.textContent=f?`${f.name} • ${(f.size/1024/1024).toFixed(2)} MB`:'No file selected';
+  }
+
+  btn.onclick=async()=>{
+    const f=fileInput.files[0];
+    if(!f){out.textContent='Please select a file first';return;}
+    if(f.size>MAX_MB*1024*1024){out.textContent=`File too large (> ${MAX_MB} MB)`;return;}
+    out.textContent='Uploading...';
+    prog.style.width='0%';
+    const fd=new FormData();fd.append('file',f);
+    try{
+      const res=await xhrUpload('/api/upload','POST',fd,p=>prog.style.width=p+'%');
+      if(res.status===200){
+        prog.style.width='100%';
+        out.innerHTML='<div class="success-msg">✅ Successfully Uploaded!</div>';
+      }else{
+        out.innerHTML=`<span style="color:#ef4444">Upload Failed (${res.status})</span>`;
+      }
+    }catch(e){
+      out.innerHTML=`<span style="color:#ef4444">${e.message}</span>`;
+    }finally{
+      setTimeout(()=>prog.style.width='0%',1200);
+    }
+  };
+
+  function xhrUpload(url,method,body,onProgress){
+    return new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open(method,url);
+      xhr.upload.onprogress=e=>{
+        if(e.lengthComputable&&onProgress){
+          onProgress(Math.round((e.loaded/e.total)*100));
+        }
+      };
+      xhr.onload=()=>resolve({status:xhr.status,text:xhr.responseText});
+      xhr.onerror=()=>reject(new Error('Network error'));
+      xhr.send(body);
+    });
+  }
+</script>
+</body>
+</html>
