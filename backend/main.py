@@ -1,4 +1,3 @@
-# AWS-S3/backend/main.py
 import os
 from datetime import datetime
 from typing import Optional
@@ -38,26 +37,40 @@ app.add_middleware(
 )
 
 # ---------- API ROUTES (all under /api) ----------
+
 @app.get("/api/health")
 def api_health():
     return {"ok": True, "bucket": S3_BUCKET, "region": AWS_REGION}
 
-# A) Proxy upload: browser -> FastAPI -> S3
+# A) Upload multiple files: browser -> FastAPI -> S3
 @app.post("/api/upload")
-async def upload_via_backend(file: UploadFile = File(...)):
-    ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-    key = f"{UPLOAD_PREFIX}{ts}_{file.filename}"
-    try:
-        s3.upload_fileobj(
-            Fileobj=file.file,
-            Bucket=S3_BUCKET,
-            Key=key,
-            ExtraArgs={"ContentType": file.content_type or "application/octet-stream"},
-        )
-        return {"ok": True, "key": key}
-    except ClientError as e:
-        msg = e.response.get("Error", {}).get("Message", str(e))
-        raise HTTPException(status_code=500, detail=f"S3 upload error: {msg}")
+async def upload_multiple_files(files: list[UploadFile] = File(...)):
+    """Endpoint to handle multiple file uploads."""
+    uploaded_files = []  # List to hold the keys of successfully uploaded files
+    
+    # Iterate over the files and upload each to S3
+    for file in files:
+        try:
+            # Generate a unique key for each file using timestamp and filename
+            ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+            key = f"{UPLOAD_PREFIX}{ts}_{file.filename}"
+            
+            # Upload each file to S3
+            s3.upload_fileobj(
+                file.file,
+                S3_BUCKET,
+                key,
+                ExtraArgs={"ContentType": file.content_type or "application/octet-stream"}
+            )
+            
+            # Append the file's key to the uploaded_files list
+            uploaded_files.append(key)
+        except ClientError as e:
+            # If any error occurs, respond with a failure message
+            return HTTPException(status_code=500, detail=f"S3 upload error: {str(e)}")
+
+    # Return the list of uploaded files' keys if all uploads are successful
+    return {"ok": True, "uploaded_files": uploaded_files}
 
 # B) Pre-signed PUT: FastAPI signs; browser uploads direct to S3
 @app.get("/api/presign-put")
@@ -115,3 +128,4 @@ def get_presigned_get_url(key: str, expires_sec: int = 300):
 # This mounts your sibling `frontend/` folder (../frontend) at root.
 FRONTEND_DIR = (BACKEND_DIR.parent / "frontend").resolve()
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
+s

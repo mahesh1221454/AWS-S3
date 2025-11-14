@@ -90,12 +90,12 @@
       <div id="drop" class="drop">
         <strong>Drop a file here</strong> or click to choose<br>
         <span class="meta">Max 50 MB • Any file type</span>
-        <input type="file" id="file" hidden multiple />  <!-- 'multiple' added here -->
+        <input type="file" id="file" hidden />
       </div>
 
       <div class="row">
         <button id="uploadBtn" class="btn">Upload</button>
-        <span id="fileName" class="meta">No file selected</span>
+        <span id="fileName" class="meta">No files selected</span>
       </div>
 
       <div class="bar"><div id="prog" class="fill"></div></div>
@@ -129,41 +129,24 @@
 
   // This function displays the selected files' names and sizes
   function updateName(){
-    let fileList = '';  
-    // Loop through each file and build the file list string
-    selectedFiles.forEach(f => {
-      fileList += `${f.name} • ${(f.size / 1024 / 1024).toFixed(2)} MB<br>`;
-    });
-    
-    nameEl.innerHTML = selectedFiles.length > 0 ? fileList : 'No file selected';
+    const f=fileInput.files[0];
+    nameEl.textContent=f?`${f.name} • ${(f.size/1024/1024).toFixed(2)} MB`:'No file selected';
   }
 
-  btn.onclick = async () => {
-    if (selectedFiles.length === 0) {
-      out.textContent = 'Please select a file first';
-      return;
-    }
-    if (selectedFiles[0].size > MAX_MB * 1024 * 1024) {
-      out.textContent = `File too large (> ${MAX_MB} MB)`;
-      return;
-    }
-    out.textContent = 'Uploading...';
-    prog.style.width = '0%';
-    
-    // Use the last selected file for uploading
-    const fd = new FormData();
-    fd.append('file', selectedFiles[selectedFiles.length - 1]);  // Upload the most recent file
-    
-    try {
-      const res = await xhrUpload('/api/upload', 'POST', fd, (p) => prog.style.width = p + '%');
-      if (res.status === 200) {
-        prog.style.width = '100%';
-        showSuccessPopup();
-        setTimeout(() => {
-          nameEl.textContent = 'No file selected';
-        }, 2000);
-      } else {
-        out.innerHTML = `<span style="color:#ef4444">Upload Failed (${res.status})</span>`;
+  btn.onclick=async()=>{
+    const f=fileInput.files[0];
+    if(!f){out.textContent='Please select a file first';return;}
+    if(f.size>MAX_MB*1024*1024){out.textContent=`File too large (> ${MAX_MB} MB)`;return;}
+    out.textContent='Uploading...';
+    prog.style.width='0%';
+    const fd=new FormData();fd.append('file',f);
+    try{
+      const res=await xhrUpload('/api/upload','POST',fd,p=>prog.style.width=p+'%');
+      if(res.status===200){
+        prog.style.width='100%';
+        out.innerHTML='<div class="success-msg">✅ Successfully Uploaded!</div>';
+      }else{
+        out.innerHTML=`<span style="color:#ef4444">Upload Failed (${res.status})</span>`;
       }
     } catch (e) {
       out.innerHTML = `<span style="color:#ef4444">${e.message}</span>`;
